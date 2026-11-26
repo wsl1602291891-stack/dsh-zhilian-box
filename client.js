@@ -434,6 +434,17 @@ window.__ModuleLoader__.load({
           },
           button,
           pill,
+          h('a', {
+            href: 'https://api.888425.xyz/apps/',
+            target: '_blank',
+            rel: 'noopener noreferrer',
+            title: '智连应用市场',
+            style: {
+              display: 'inline-flex', alignItems: 'center', gap: '4px',
+              border: '1px solid var(--dsw-alias-border-l2, rgba(127,127,127,.3))', borderRadius: '8px',
+              padding: '3px 9px', fontSize: '12px', lineHeight: '18px', color: 'inherit', textDecoration: 'none',
+            }
+          }, '应用市场'),
         ),
         step === 0
           ? null
