@@ -1,0 +1,54 @@
+{
+  "name": "dsh-zhilian-box",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Zhilian toolbox for DeepSeek Harness: restart control, /clear, the zhilian MCP bridge, and the \"regular mode\" agent preset — every module opt-in except restart.",
+  "meta": {
+    "title": "智连工具箱",
+    "description": "智连出品的多功能工具箱：重启按钮默认开启；/clear 清空上下文、智连 MCP（聊天生图/生视频）与「常规模式」预设在设置页按需开启。"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "mcp/bridge.mjs",
+    "mcp/login.mjs",
+    "presets/"
+  ],
+  "engines": {
+    "node": ">=20.18.1"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-settings"
+      ]
+    }
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "deepseek",
+    "toolbox",
+    "restart",
+    "mcp"
+  ]
+}

@@ -1,0 +1,8 @@
+# Zhilian toolbox: one bundle, independent modules. The Host half owns the
+# loopback status/restart endpoints, the /clear command and the MCP bridge
+# lifecycle; the Client half draws the chrome control and the settings page.
+# Restart is on by default; /clear and the zhilian MCP module need the user's
+# opt-in from the settings page (persisted in ~/.dsh/storages/dsh-zhilian-box/).
+- insert:
+    - id: zhilian-box
+      name: dsh-zhilian-box

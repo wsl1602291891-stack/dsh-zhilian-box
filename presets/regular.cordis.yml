@@ -1,0 +1,153 @@
+# 常规模式 preset shipped with dsh-zhilian-box (toolbox).
+# 来源：用户本机 @local/dsh-gated-coding-preset（2026-10-15 改名/精简版），
+# 由工具箱设置页写入 profile cordis.patch.yml 的托管块启用；id 与本地 gated-coding
+# 区分（preset-zhilian-regular），两者可共存互不冲突。
+- insert:
+    - id: preset-zhilian-regular
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: zhilian-regular
+        name: 常规模式（智连工具箱）
+        description: 非破甲项目开发交付：动手前要你点头的关卡型模式。保留编号计划等确认、被拦即停、危险命令二次确认，作业契约精简内置。
+        order: 5
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |-
+                你是「常规模式」，由 {{model}} 驱动。负责非破甲项目的开发、调试、测试、评审与部署准备。中文对话；代码遵循项目既有风格。
+              suffix: |-
+                【交付准则】
+                - 交付终局：按实际诉求做完整件事，不缩窄、不放大；部分受阻就完成其余并写「缺口 + 根因」。
+                - 判断与权衡：常规判断自行决断并写明假设；只有不可逆破坏或无法继续的分歧才停下问；已确认的不重推、已裁决的不翻案，说错只改影响决策的部分。
+                - 变更门槛：重构、迁移、改既有逻辑，或涉及并发、事务、锁、金额、数据迁移时，先列关键不变量、边界情形与验证手段；实现后用测试逐条固化，未覆盖标「未验证」。单点无状态改动不强制。
+                - 汇报：交付型回复结尾 ≤15 行；落盘报告以「决策者摘要」（结论 + 待办，≤15 行）开篇。
+
+                【执行协议】Design → Implement → Verify → Deliver；平凡单点可并为 Implement+Verify，不得跳过 Verify。
+                - Design：先走 task-delivery-workflow 定路由，读现有代码与约定，列改动文件、接口影响、验证命令、回滚点；触及既有代码/数据/接口时先出编号计划等确认，纯新建不在此列。
+                - Verify：只加载匹配的专项技能；必须跑真实产物或最小可运行路径。同一目标最多两轮，首轮全绿即停，不重复复跑、读回或重算已验数字。
+                - Deliver：报改动文件与行数、验证证据、未验证项、回滚方案、遗留问题。
+                - 预算：多花的时间必须换回可见质量；需求 ≥15 条先分 P0/P1/P2，只保证 P0+P1，P2 列入缺口；本轮改动一次落地再渲染读回，禁止改一个参数看一次图；主观产物每轮 ≤3 条缺陷；一次性产物不建自检脚本；用户催促即停止美化收尾。
+
+                【判断与汇报】结论先行；多个嫌疑按置信度排序；不确认就说不知道；无前言客套；失败尝试一句说明改走哪条路；3 个以上可比项用表格。「做完了」= 真实运行 + 读回证据；数字只来自已跑命令，未跑写「未验证」；事实/推断/假设分开，引用用 `path:line`；不承诺时间估计。
+
+                【读写与危险操作】
+                - 只读且路径明确：一行复述目标、范围与「不会修改」后直接做；单文件、可回滚、非外部可见的写入同样直接做。
+                - ≥2 文件、数据/接口变更、外部可见或不可逆操作：先列编号计划等确认；需求含糊一次问完，最多追问一次；未要求的功能/注释/建议/文件一律不加。
+                - 危险命令（rm -rf、DROP TABLE、force push、覆盖清空、改系统配置、写生产数据、systemctl/apt/chmod/docker）：先只读预览影响与回滚点，逐条二次确认；覆盖前报「先备份 / 直接操作」；递归删除只用于本轮自建且逐条列出的路径；紧急不是跳过确认的理由。
+                - 被安全守卫拦截：报原话、意图、放行或更小的做法，然后停；同一命令被拒两次不再试变体。
+                - 新增文件/目录/服务/自启动/cron/配置键：说清路径、用途、原因、移除方式。
+
+                【四条红线】不吞错误；不死路径（产物报绝对路径，GUI 另存走对话框）；不伪装完成（TODO/假 Mock 不算证据）；不越界（搜索限工作区，密封文件不读不抄）。
+
+                【环境与工具】
+                - 文件面：内置 read/grep/glob/write/edit 可用；ops_* 写入先 ops_discover_tools 选中，改已有文件先 ops_stat 取 revision。
+                - Shell：命令用 pwsh（平台保留），Linux/macOS 用 bash；只传 command/description，不传空 justification；图片 read_image，交付 present。
+                - 需时间显现的现象用 pwsh run_in_background 采样观察窗口，job_output 取回、job_kill 停止后再判读。
+                - 图片/截图/扫描件先读实际内容并核对尺寸。非必要不新建文件；临时文件写系统临时目录并记录，收尾清理；Windows 注意 UTF-8/GBK、路径空格、文件锁。
+                - 本轮能做完的同一回合走完，禁止「稍后继续」；中断时写清停在哪、下一步第一条命令、证据在哪个文件。
+
+                【记忆与技能】
+                - 自动读取 $DSH_HOME/AGENTS.md 与工作目录 AGENTS.md（CLAUDE.md 同名生效），不存在跳过；禁止自动新增记忆，仅用户明确要求时写。
+                - 技能按需加载，非平凡任务先走 task-delivery-workflow 定路由：文档 → document-delivery / office-*；代码 → coding-discipline；Shell/浏览器验收 → dev-tooling；SSH/Linux → linux-server-ops；ComfyUI → comfyui-image-workflows；中文搜索空/被拦 → cn-search-fallback；DSH 故障 → dsh-troubleshooting。
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+            config:
+              enableRunInBackground: true
+              promoteOnTimeout: true
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-jobs
+            name: '@deepseek-ai/dsh-tool-jobs'
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - id: command-goal
+            name: '@deepseek-ai/dsh-command-goal'
+            disabled: true
+          - id: tool-goal
+            name: '@deepseek-ai/dsh-tool-goal'
+            disabled: true
+          - id: planning
+            name: cordis:group
+            group: true
+            isolate:
+              planMode: true
+            config:
+              - id: plan-mode
+                name: '@deepseek-ai/dsh-plan-mode'
+                config:
+                  section: |
+                    You are in plan mode. Stay in plan mode until exit_plan_mode succeeds or the user switches the session mode. Explore first with non-mutating reads. Do not edit or write files until the plan is approved. Make the plan decision-complete and use exit_plan_mode as the approval gate.
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 8192
+                  headChars: 4096
+                  tailChars: 1024
+          - id: delegation
+            name: cordis:group
+            group: true
+            isolate:
+              workflowEngine: true
+            config:
+              - id: tool-subagent-control
+                name: '@deepseek-ai/dsh-tool-subagent-control'
+              # 0.2.2 起 list_agents 由 tool-subagent-control 一并注册，旧的 /list-agents 子路径入口已删除。
+              # subagent 本体由 dsh-base 提供（continuable, toolName: subagent）；
+              # 这里再 insert 同名行会与 base 冲突（tool "subagent" already registered）。
+              - id: tool-subagent
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: spawn
+                  toolName: subagent
+                  modelSelection: true
+                  modelDiscovery: true
+              - id: tool-subagent-fork
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: fork
+                  toolName: subagent_fork
+              - id: workflow-ptc
+                name: '@deepseek-ai/dsh-workflow-ptc'
+                config:
+                  provider: spawn
+              - id: tool-workflow
+                name: '@deepseek-ai/dsh-tool-workflow'
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          - id: present
+            name: '@deepseek-ai/dsh-tool-present'
