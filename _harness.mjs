@@ -355,19 +355,19 @@ check('disable cuts the legacy row', !afterLegacy.includes('mcp-zhilian'), after
 // --- toolbox preset module -------------------------------------------------
 
 let ps = await call('GET', '/dsh-zhilian-box/api/preset/state');
-check('preset state answers 200 and is off', ps.status === 200 && ps.body.enabled === false, JSON.stringify(ps.body));
+check('preset state answers 200 and is off', ps.status === 200 && Array.isArray(ps.body.presets) && ps.body.presets.length === 2 && ps.body.presets.every((p) => p.enabled === false), JSON.stringify(ps.body));
 
 let pe = await call('POST', '/dsh-zhilian-box/api/preset/enable', '{}');
 check('preset enable writes the managed block', pe.status === 200 && pe.body.enabled === true && pe.body.restartRequired === true);
 const presetPatch = readFileSync(join(profile, 'cordis.patch.yml'), 'utf8');
 check('the block carries the preset insert', presetPatch.includes('preset-zhilian-regular') && presetPatch.includes('zhilian-regular'));
 ps = await call('GET', '/dsh-zhilian-box/api/preset/state');
-check('state sees the preset block', ps.body.enabled === true);
+check('state sees the preset block', ps.body.presets.some((p) => p.key === 'regular' && p.enabled === true));
 
 pe = await call('POST', '/dsh-zhilian-box/api/preset/disable', '{}');
 check('preset disable answers 200', pe.status === 200);
 ps = await call('GET', '/dsh-zhilian-box/api/preset/state');
-check('state sees the preset block gone', ps.body.enabled === false);
+check('state sees the preset block gone', ps.body.presets.every((p) => p.enabled === false));
 check('the patch no longer carries the row', !readFileSync(join(profile, 'cordis.patch.yml'), 'utf8').includes('preset-zhilian-regular'));
 // --- toolbox recommendations ----------------------------------------------
 
@@ -378,7 +378,7 @@ writeFileSync(join(profile, 'package.json'), JSON.stringify({ dependencies: { ds
 let rc = await call('GET', '/dsh-zhilian-box/api/recommendations');
 check('recommendations answers 200', rc.status === 200, JSON.stringify(rc.body).slice(0, 120));
 check('recommendations detects the market', rc.body.market === true);
-check('recommendations lists both plugins', Array.isArray(rc.body.plugins) && rc.body.plugins.length === 2);
+check('recommendations lists all plugins', Array.isArray(rc.body.plugins) && rc.body.plugins.length === 5);
 check('upstream usage is reported installed', rc.body.plugins.some((p) => p.id === '@kenz1117/dsh-ui-usage-billing' && p.installed === true));
 check('auto-continue is reported installed', rc.body.plugins.some((p) => p.id === 'dsh-client-auto-continue' && p.installed === true));
 rmSync(profile, { recursive: true, force: true });

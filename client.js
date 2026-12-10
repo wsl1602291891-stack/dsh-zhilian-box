@@ -434,17 +434,6 @@ window.__ModuleLoader__.load({
           },
           button,
           pill,
-          h('a', {
-            href: 'https://api.888425.xyz/apps/',
-            target: '_blank',
-            rel: 'noopener noreferrer',
-            title: '智连应用市场',
-            style: {
-              display: 'inline-flex', alignItems: 'center', gap: '4px',
-              border: '1px solid var(--dsw-alias-border-l2, rgba(127,127,127,.3))', borderRadius: '8px',
-              padding: '3px 9px', fontSize: '12px', lineHeight: '18px', color: 'inherit', textDecoration: 'none',
-            }
-          }, '应用市场'),
         ),
         step === 0
           ? null
@@ -644,6 +633,15 @@ window.__ModuleLoader__.load({
           disable: '停用',
           restartNeeded: '已写入配置，重启 DSH 后生效'
         },
+        presetFull: {
+          title: '全权模式（智连工具箱）',
+          desc: '工具箱自带的「全权模式」agent 预设：沙箱与审批全放开、不设确认门槛。启用写入配置，重启 DSH 后在模式选择器出现。',
+          on: '已启用',
+          off: '未启用',
+          enable: '启用',
+          disable: '停用',
+          restartNeeded: '已写入配置，重启 DSH 后生效'
+        },
         recs: {
           title: '推荐插件',
           intro: '这两项更完整的功能由上游作者维护，建议从插件市场安装；没有市场时复制下面的安装提示词，粘贴到会话框发送即可。',
@@ -655,7 +653,17 @@ window.__ModuleLoader__.load({
           copiedPrompt: '已复制安装提示词：粘贴到任意会话框发送即可。'
         },
         busy: '处理中…',
-        failed: (m) => `操作失败：${m}`
+        failed: (m) => `操作失败：${m}`,
+        restartPrompt: {
+          title: '重启 DSH 以加载刚才的更改',
+          body: '这项设置已写入配置，需要重启 DSH 才会生效。现在重启，还是稍后再重启？',
+          unknown: '没能读到当前运行状态，重启前请自行确认没有在生成中的回复。',
+          running: (n) => `有 ${n} 个会话正在生成，现在重启会中断它们，需要重新发送。`,
+          now: '立即重启',
+          later: '稍后重启',
+          restarting: '重启中…',
+          failed: (m) => `重启失败：${m}`
+        }
       },
       en: {
         title: 'Zhilian Toolbox',
@@ -681,6 +689,15 @@ window.__ModuleLoader__.load({
           disable: 'Disable',
           restartNeeded: 'Written; restart DSH to apply'
         },
+        presetFull: {
+          title: 'Full-access Mode (Zhilian Toolbox)',
+          desc: 'The toolbox ships the "full-access mode" agent preset: sandbox and approvals wide open, no confirmation gates. Enabling writes the profile config; the preset appears in the mode picker after a DSH restart.',
+          on: 'Enabled',
+          off: 'Disabled',
+          enable: 'Enable',
+          disable: 'Disable',
+          restartNeeded: 'Written; restart DSH to apply'
+        },
         recs: {
           title: 'Recommended plugins',
           intro: 'These two fuller-featured plugins are maintained upstream. Install from the plugin market when available; otherwise copy the install prompt below and send it in any conversation.',
@@ -692,7 +709,17 @@ window.__ModuleLoader__.load({
           copiedPrompt: 'Install prompt copied: paste it into any conversation.'
         },
         busy: 'Working…',
-        failed: (m) => `Failed: ${m}`
+        failed: (m) => `Failed: ${m}`,
+        restartPrompt: {
+          title: 'Restart DSH to load the change',
+          body: 'This setting is written to the profile and takes effect after a DSH restart. Restart now, or later?',
+          unknown: 'The running state could not be read; confirm nothing is generating before restarting.',
+          running: (n) => `${n} session(s) are generating; restarting now interrupts them and they must be resent.`,
+          now: 'Restart now',
+          later: 'Later',
+          restarting: 'Restarting…',
+          failed: (m) => `Restart failed: ${m}`
+        }
       }
     }
 
@@ -719,6 +746,86 @@ window.__ModuleLoader__.load({
       return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
     }
 
+    /**
+     * 一个需要重启才生效的动作完成后，弹出「立即重启 / 稍后重启」。
+     * 设置页与侧栏主面板共用（两个渲染面各挂一份，弹窗挂在自己的页面里）。
+     */
+    function useRestartAsk() {
+      const [ask, setAsk] = React.useState(null)
+      const [busy, setBusy] = React.useState(false)
+      const open = async () => {
+        let running = 0
+        let ok = true
+        try {
+          const st = await readStatus()
+          ok = st.ok === true
+          running = Number(st.running) || 0
+        } catch { /* unknown: dialog shows the caution line */ }
+        setAsk({ running, ok })
+      }
+      const close = () => setAsk(null)
+      const confirm = async () => {
+        setBusy(true)
+        try {
+          const response = await fetch(RESTART, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ force: true })
+          })
+          const body = await response.json().catch(() => ({}))
+          if (!response.ok || body.restarting !== true) throw new Error(body.error ?? `HTTP ${response.status}`)
+        } catch (e) {
+          setBusy(false)
+          setAsk({ ...ask, error: String(e?.message ?? e) })
+        }
+      }
+      return { ask, busy, open, close, confirm }
+    }
+
+    /** 重启确认弹窗（挂在触发它的页面里，fixed 遮罩）。 */
+    function RestartAskDialog({ copy, state }) {
+      if (state.ask === null) return null
+      const c = copy.restartPrompt
+      return h('div', {
+        style: { position: 'fixed', inset: 0, zIndex: 60, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,.42)' },
+        onPointerDown: (event) => { if (event.target === event.currentTarget) state.close() }
+      },
+      h('div', {
+        style: {
+          boxSizing: 'border-box', width: 'min(420px, calc(100vw - 48px))', padding: '20px', borderRadius: '14px',
+          border: '0.5px solid var(--dsw-alias-border-l1, rgba(127,127,127,.3))',
+          background: 'var(--dsw-alias-bg-overlay, var(--dsw-alias-bg-layer-1, #fff))',
+          boxShadow: '0 18px 48px rgba(0,0,0,.42)', color: 'var(--dsw-alias-label-primary, inherit)'
+        },
+        role: 'dialog', 'aria-modal': 'true', 'aria-label': c.title
+      },
+      h('h3', { style: { margin: '0 0 10px', fontSize: '16px', fontWeight: 650, lineHeight: '24px' } }, c.title),
+      h('p', { style: { margin: '0 0 8px', fontSize: '14px', lineHeight: '22px', color: 'var(--dsw-alias-label-secondary, #666)' } }, c.body),
+      state.ask.ok === false
+        ? h('p', { style: { margin: '0 0 8px', fontSize: '14px', lineHeight: '22px', color: 'var(--dsw-alias-state-warning-primary, #9a6700)' } }, c.unknown)
+        : state.ask.running > 0
+          ? h('p', { style: { margin: '0 0 8px', fontSize: '14px', lineHeight: '22px', color: 'var(--dsw-alias-state-warning-primary, #9a6700)' } }, c.running(state.ask.running))
+          : null,
+      state.ask.error ? h('p', { style: { margin: '0 0 8px', fontSize: '13px', lineHeight: '20px', color: 'var(--dsw-alias-state-error-primary, #c0392b)' } }, c.failed(state.ask.error)) : null,
+      h('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '18px' } },
+        h('button', {
+          type: 'button', disabled: state.busy, onClick: state.close,
+          style: {
+            border: '1px solid var(--dsw-alias-border-l3, rgba(127,127,127,.4))', borderRadius: '8px', background: 'transparent',
+            color: 'inherit', padding: '4px 12px', fontSize: '13px', lineHeight: '20px', cursor: 'default'
+          }
+        }, c.later),
+        h('button', {
+          type: 'button', disabled: state.busy, onClick: state.confirm,
+          style: {
+            border: '1px solid transparent', borderRadius: '8px', background: '#4D6BFE', color: '#fff',
+            padding: '4px 12px', fontSize: '13px', lineHeight: '20px', cursor: state.busy ? 'default' : 'pointer', opacity: state.busy ? 0.7 : 1
+          }
+        }, state.busy ? c.restarting : c.now)
+      )
+      ))
+    }
+
     function ToolboxSection({ ctx }) {
       const [copy] = React.useState(() =>
         ctx.locale.getSnapshot().active === 'en' ? BOX_COPY.en : BOX_COPY.zh
@@ -731,6 +838,7 @@ window.__ModuleLoader__.load({
       const [modulesError, setModulesError] = React.useState('')
       const [mcpError, setMcpError] = React.useState('')
       const [presetRestart, setPresetRestart] = React.useState(false)
+      const restartState = useRestartAsk()
       const [recs, setRecs] = React.useState(null)
       const [copied, setCopied] = React.useState('')
 
@@ -771,9 +879,10 @@ window.__ModuleLoader__.load({
         setBusy(label)
         setError('')
         try {
-          await boxPost(url, {})
+          const data = await boxPost(url, {})
           await reload()
           if (label === 'login') pollUntilAuthorized()
+          if (data?.restartRequired === true) void restartState.open()
         } catch (e) {
           setError(copy.failed(String(e?.message ?? e)))
           setBusy('')
@@ -801,13 +910,16 @@ window.__ModuleLoader__.load({
         void tick()
       }
 
-      const presetActionCall = async (action) => {
-        setBusy('preset:' + action)
+      const presetActionCall = async (action, key) => {
+        setBusy('preset:' + key + ':' + action)
         setError('')
         try {
-          const data = await boxPost(action === 'enable' ? PRESET_ENABLE : PRESET_DISABLE, {})
+          const data = await boxPost(action === 'enable' ? PRESET_ENABLE : PRESET_DISABLE, { preset: key })
           await reload()
-          if (data?.restartRequired === true) setPresetRestart(true)
+          if (data?.restartRequired === true) {
+            setPresetRestart(true)
+            void restartState.open()
+          }
         } catch (e) {
           setError(copy.failed(String(e?.message ?? e)))
         } finally {
@@ -823,13 +935,20 @@ window.__ModuleLoader__.load({
         intro: { margin: 0, fontSize: '13px', lineHeight: '20px', color: 'var(--dsw-alias-label-tertiary, #666)' },
         card: { border: '1px solid var(--dsw-alias-border-l2, rgba(127,127,127,.26))', borderRadius: '12px', padding: '2px 16px' },
         row: (last) => ({ display: 'flex', alignItems: 'center', gap: '12px', padding: '13px 0', borderBottom: last === true ? 'none' : '1px solid var(--dsw-alias-border-l2, rgba(127,127,127,.16))', flexWrap: 'wrap' }),
+        // 两个模式并排：窄容器自动折回单列（设置页内容区约 525px，两列各约 250px）。
+        presetGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', columnGap: '28px', alignItems: 'start' },
         rowMain: { flex: '1 1 260px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: '2px' },
         rowTitle: { fontSize: '14px', lineHeight: '22px', fontWeight: 500 },
         rowDesc: { fontSize: '12px', lineHeight: '18px', color: 'var(--dsw-alias-label-tertiary, #666)' },
         actions: { display: 'inline-flex', alignItems: 'center', gap: '8px', marginLeft: 'auto', flexWrap: 'wrap' },
         note: { margin: 0, fontSize: '12px', lineHeight: '18px', color: 'var(--dsw-alias-label-tertiary, #666)' },
         warn: { margin: 0, fontSize: '12px', lineHeight: '18px', color: 'var(--dsw-alias-state-warning-primary, #9a6700)' },
-        err: { margin: 0, fontSize: '12px', lineHeight: '18px', color: 'var(--dsw-alias-state-error-primary, #c0392b)' }
+        err: { margin: 0, fontSize: '12px', lineHeight: '18px', color: 'var(--dsw-alias-state-error-primary, #c0392b)' },
+        scrim: { position: 'fixed', inset: 0, zIndex: 60, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,.42)' },
+        dialog: { boxSizing: 'border-box', width: 'min(420px, calc(100vw - 48px))', padding: '20px', borderRadius: '14px', border: '0.5px solid var(--dsw-alias-border-l1, rgba(127,127,127,.3))', background: 'var(--dsw-alias-bg-overlay, var(--dsw-alias-bg-layer-1, #fff))', boxShadow: '0 18px 48px rgba(0,0,0,.42)', color: 'var(--dsw-alias-label-primary, inherit)' },
+        dialogTitle: { margin: '0 0 10px', fontSize: '16px', fontWeight: 650, lineHeight: '24px' },
+        dialogBody: { margin: '0 0 8px', fontSize: '14px', lineHeight: '22px', color: 'var(--dsw-alias-label-secondary, #666)' },
+        dialogActions: { display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '18px' }
       }
 
       const btn = (label, onClick, primary, disabled) =>
@@ -895,7 +1014,7 @@ window.__ModuleLoader__.load({
         if (ok) setTimeout(() => setCopied(''), 4000)
       }
       const mcpStatus = mcp?.authorized === true ? c.mcp.authorized : c.mcp.unauthorized
-      const presetOn = preset?.enabled === true
+      const presetOn = (key) => (preset?.presets ?? []).find((p) => p.key === key)?.enabled === true
       return h('div', { style: S.page },
         h('div', { style: S.head },
           h('h2', { style: S.title }, c.title),
@@ -928,17 +1047,27 @@ window.__ModuleLoader__.load({
                   : btn(c.mcp.login, () => mcpActionCall('login', MCP_LOGIN), true)
             )
           }),
-          Row({
-            title: c.preset.title,
-            desc: c.preset.desc,
-            status: tag(presetOn ? c.preset.on : c.preset.off, presetOn),
-            actions: btn(presetOn ? c.preset.disable : c.preset.enable, () => presetActionCall(presetOn ? 'disable' : 'enable'), presetOn !== true, busy !== ''),
-            last: true
-          })
+          h('div', { style: S.presetGrid, 'data-testid': 'preset-modes' },
+            Row({
+              title: c.preset.title,
+              desc: c.preset.desc,
+              status: tag(presetOn('regular') ? c.preset.on : c.preset.off, presetOn('regular')),
+              actions: btn(presetOn('regular') ? c.preset.disable : c.preset.enable, () => presetActionCall(presetOn('regular') ? 'disable' : 'enable', 'regular'), presetOn('regular') !== true, busy !== ''),
+              last: true
+            }),
+            Row({
+              title: c.presetFull.title,
+              desc: c.presetFull.desc,
+              status: tag(presetOn('full') ? c.presetFull.on : c.presetFull.off, presetOn('full')),
+              actions: btn(presetOn('full') ? c.presetFull.disable : c.presetFull.enable, () => presetActionCall(presetOn('full') ? 'disable' : 'enable', 'full'), presetOn('full') !== true, busy !== ''),
+              last: true
+            })
+          )
         ),
         mcp?.restartRequired === true ? h('p', { style: S.warn }, c.mcp.restartNeeded) : null,
         mcp?.bridgeInstalled === false ? h('p', { style: S.err }, c.mcp.bridgeMissing) : null,
         presetRestart ? h('p', { style: S.warn }, c.preset.restartNeeded) : null,
+        h(RestartAskDialog, { copy: c, state: restartState }),
         (recs?.plugins ?? []).length === 0 ? null : h('div', { style: S.card, 'data-testid': 'recommended-plugins' },
           h('div', { style: S.head },
             h('div', { style: S.title }, c.recs.title),
@@ -966,13 +1095,48 @@ window.__ModuleLoader__.load({
         ),
       )
     }
-    /** Small toolbox glyph for the settings sidebar. */
-    function BoxNavIcon() {
+    // ── 侧栏入口（插件市场上方）+ 主面板 ────────────────────────────────────
+    // 设置页里的同一套界面挂到侧栏面板行：插件市场行 order=1，工具箱放它上面（0.5）。
+    // 行的 id 对应 main 面板 key，点击由侧栏接管（selectPanel），内容渲染在主列。
+    const PANEL_ID = 'zhilian-box'
+    const PANEL_ORDER = 0.5
+
+    /** 主列里的工具箱页面：整页可滚动，内容与设置页一致。 */
+    function PanelPage({ ctx }) {
+      return h('div', { style: { height: '100%', overflowY: 'auto', padding: '24px 28px' } },
+        h(ToolboxSection, { ctx })
+      )
+    }
+
+
+    /** Small toolbox glyph for the settings sidebar and the sidebar panel row. */
+    function BoxNavIcon(props) {
+      const size = typeof props?.size === 'number' ? props.size : 16
+      return h(
+        'svg',
+        { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', 'aria-hidden': 'true' },
+        h('path', {
+          d: 'M21 7.5 12 3 3 7.5v9L12 21l9-4.5v-9ZM3 7.5 12 12m0 0 9-4.5M12 12v9',
+          stroke: 'currentColor',
+          strokeWidth: 1.6,
+          strokeLinecap: 'round',
+          strokeLinejoin: 'round'
+        })
+      )
+    }
+
+    // ── 左侧侧栏面板行（sidebar.panellist）─────────────────────────────────
+    // 官方侧栏（@deepseek-ai/dsh-client-ui-sidebar）按 sidebar.panellist 注册
+    // 行：点击 -> layout.selectPanel(id)。宿主插件页面板 id 是 'plugins'
+    // （dsh-client-ui-plugin-manager PANEL_ID），市场面板 id 是 'dsh-market'
+    // （dshmarket SIDEBAR_PANEL_ID）。order 越小越靠上。
+    function ZhilianPanelIcon() {
+      // 智连「连」结：两个相扣的环
       return h(
         'svg',
         { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', 'aria-hidden': 'true' },
         h('path', {
-          d: 'M21 7.5 12 3 3 7.5v9L12 21l9-4.5v-9ZM3 7.5 12 12m0 0 9-4.5M12 12v9',
+          d: 'M9.5 14.5 14.5 9.5M10 7.5a3.5 3.5 0 1 0 0 7c1.2 0 2.26-.6 2.9-1.5M14 16.5a3.5 3.5 0 1 0 0-7c-.7 0-1.35.2-1.9.55',
           stroke: 'currentColor',
           strokeWidth: 1.6,
           strokeLinecap: 'round',
@@ -1019,6 +1183,54 @@ window.__ModuleLoader__.load({
           )
         } catch {
           /* older shells draw their own gear; the page still registers */
+        }
+        try {
+          ctx.effect(
+            () =>
+              ctx.slots.inject('main', () =>
+                ctx.slots.register(
+                  { name: 'main', key: PANEL_ID },
+                  () => h(PanelPage, { ctx })
+                )
+              ),
+            'dsh-zhilian-box: main panel'
+          )
+          ctx.effect(
+            () =>
+              ctx.slots.inject('sidebar.panellist', () =>
+                ctx.slots.register(
+                  { name: 'sidebar.panellist', id: PANEL_ID, order: PANEL_ORDER, label: () => '智连工具箱' },
+                  (owner) => h(BoxNavIcon, { size: owner?.size })
+                )
+              ),
+            'dsh-zhilian-box: sidebar panel row'
+          )
+        } catch {
+          /* hosts without the main/panellist slots keep the settings page only */
+        }
+        // 侧栏行：官方 plugins 面板（id='plugins'）自带 order=0 / priority=0 的
+        // 行；同名同 id 再注册一份并给 priority=-1 可在去重时胜出，把自己的
+        // 图标与「插件」标签放到面板列表最顶（order 最小）。点击仍走
+        // layout.selectPanel('plugins')，打开的就是官方插件页。
+        try {
+          ctx.effect(
+            () =>
+              ctx.slots.inject('sidebar.panellist', () =>
+                ctx.slots.register(
+                  {
+                    name: 'sidebar.panellist',
+                    id: 'plugins',
+                    order: -1,
+                    priority: -1,
+                    label: () => '插件'
+                  },
+                  ZhilianPanelIcon
+                )
+              ),
+            'dsh-zhilian-box: sidebar plugins row'
+          )
+        } catch {
+          /* hosts without a sidebar slot just skip the row */
         }
       },
     }

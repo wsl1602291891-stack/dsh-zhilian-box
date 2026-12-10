@@ -568,6 +568,21 @@ const RECOMMENDED = [
     desc: '八分区用量面板：概览 / 账单 / 用量 / 趋势 / 费率 / 设置，余额对账与峰谷计价；左下角完整卡片由它提供。',
   },
   {
+    id: 'deepseek-harness-zh_pro',
+    title: '中文增强 · zh_pro',
+    desc: '深度中文界面增强：术语本地化与界面文案整备，让整个 DSH 界面更贴合中文习惯。',
+  },
+  {
+    id: 'dsh-context',
+    title: '上下文洞察面板',
+    desc: 'Context 仪表盘 + /context 命令 + Context 浏览器：查看上下文分类组成、压缩/注入事件与统计，一站式管理全生命周期。',
+  },
+  {
+    id: 'dsh-ops',
+    title: '运维工具集',
+    desc: '系统与运维动作封装：shell、文件、进程等高频操作的工具插件，适合把 DSH 当工作台用。',
+  },
+  {
     id: 'dsh-client-auto-continue',
     title: '自动续跑',
     desc: '回合中断后自动发一条继续消息，可选自主循环；支持通知、按会话模式与子代理续跑。',
@@ -595,36 +610,50 @@ function recommendationsState() {
   }
 }
 
-/** Managed block markers for the preset row in the profile patch. */
-const PRESET_BEGIN = '# zhilian-box preset managed (2026-11) — 常规模式（智连工具箱）';
-const PRESET_END = '# zhilian-box preset end';
+/** Managed block markers for the preset rows in the profile patch. */
+const PRESETS = [
+  {
+    key: 'regular',
+    file: 'regular.cordis.yml',
+    begin: '# zhilian-box preset managed (2026-11) — 常规模式（智连工具箱）',
+    end: '# zhilian-box preset end',
+  },
+  {
+    key: 'full',
+    file: 'full.cordis.yml',
+    begin: '# zhilian-box full-preset managed (2026-12) — 全权模式（智连工具箱）',
+    end: '# zhilian-box full-preset end',
+  },
+];
 
-/** The preset module state. */
+/** The preset module state, one row per shipped preset. */
 function presetState() {
-  let enabled = false;
+  let text = '';
   try {
-    enabled = readFileSync(profilePatchPath(currentProfileDir()), 'utf8').includes(PRESET_BEGIN);
+    text = readFileSync(profilePatchPath(currentProfileDir()), 'utf8');
   } catch {
-    /* unreadable: off */
+    /* unreadable: all off */
   }
-  return { ok: true, enabled };
+  return { ok: true, presets: PRESETS.map((p) => ({ key: p.key, enabled: text.includes(p.begin) })) };
 }
 
-/** Enable/disable writes or cuts the managed preset block. */
-function presetAction(action) {
+/** Enable/disable writes or cuts one managed preset block. */
+function presetAction(action, key) {
+  const preset = PRESETS.find((p) => p.key === key);
+  if (preset === undefined) return { status: 404, body: { error: `unknown preset: ${String(key)}` } };
   const file = profilePatchPath(currentProfileDir());
   let text = '';
   try { text = readFileSync(file, 'utf8'); } catch { /* may not exist yet */ }
-  const present = text.includes(PRESET_BEGIN);
+  const present = text.includes(preset.begin);
   if (action === 'enable') {
     if (present) return { status: 200, body: { ok: true, already: true } };
-    let preset;
+    let presetYaml;
     try {
-      preset = readFileSync(join(pluginDir(), 'presets', 'regular.cordis.yml'), 'utf8');
+      presetYaml = readFileSync(join(pluginDir(), 'presets', preset.file), 'utf8');
     } catch {
       return { status: 500, body: { ok: false, error: '预设文件缺失' } };
     }
-    const block = `${PRESET_BEGIN}\n${preset.trimEnd()}\n${PRESET_END}\n`;
+    const block = `${preset.begin}\n${presetYaml.trimEnd()}\n${preset.end}\n`;
     try {
       mkdirSync(dirname(file), { recursive: true });
       writeFileSync(file, `${text.endsWith('\n') || text === '' ? text : `${text}\n`}\n${block}`, 'utf8');
@@ -636,8 +665,8 @@ function presetAction(action) {
   if (action === 'disable') {
     if (!present) return { status: 200, body: { ok: true, already: true } };
     const lines = text.split('\n');
-    const from = lines.findIndex((line) => line.includes(PRESET_BEGIN));
-    const to = lines.findIndex((line, index) => index > from && line.includes(PRESET_END));
+    const from = lines.findIndex((line) => line.includes(preset.begin));
+    const to = lines.findIndex((line, index) => index > from && line.includes(preset.end));
     lines.splice(from, (to >= 0 ? to : lines.length - 1) - from + 1);
     const out = lines.join('\n').replace(/\n{3,}/gu, '\n\n');
     try {
@@ -919,7 +948,10 @@ export function apply(ctx) {
         res.end();
         return;
       }
-      const result = presetAction(route.slice('/preset/'.length));
+      const action = route.slice('/preset/'.length);
+      const body = await readModules(req).catch(() => ({}));
+      const key = typeof body?.preset === 'string' ? body.preset : 'regular';
+      const result = presetAction(action, key);
       sendJson(res, result.status, result.body);
       return;
     }

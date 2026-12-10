@@ -1,13 +1,13 @@
 {
   "name": "dsh-zhilian-box",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "private": true,
   "license": "MIT",
   "type": "module",
   "description": "Zhilian toolbox for DeepSeek Harness: restart control, /clear, the zhilian MCP bridge, and the \"regular mode\" agent preset — every module opt-in except restart.",
   "meta": {
     "title": "智连工具箱",
-    "description": "智连出品的多功能工具箱：重启按钮默认开启；/clear 清空上下文、智连 MCP（聊天生图/生视频）与「常规模式」预设在设置页按需开启。"
+    "description": "智连出品的多功能工具箱：侧栏「智连工具箱」面板一页管理全部功能——重启按钮、/clear、智连 MCP（聊天生图/生视频）、常规与全权两种模式预设（含两列排布与启用时的重启确认）。没有面板插槽的宿主仍走设置页。"
   },
   "exports": {
     ".": "./index.js",
