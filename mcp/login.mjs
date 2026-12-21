@@ -1,5 +1,5 @@
 /**
- * 智连API（api.888425.xyz）MCP 的一次性 OAuth 授权。
+ * 智连API（si.888425.xyz）MCP 的一次性 OAuth 授权。
  *
  * 流程：动态注册客户端（/mcp/register）→ PKCE(S256) → 打开浏览器授权页
  * → 本机 127.0.0.1 回环端口收 code → 换 access/refresh token → 写 tokens.json。
@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TOKENS_FILE = path.join(HERE, 'tokens.json');
 
-const BASE = 'https://api.888425.xyz';
+const BASE = 'https://si.888425.xyz';
 const RESOURCE = `${BASE}/mcp`;
 const AS_METADATA = `${BASE}/.well-known/oauth-authorization-server`;
 const SCOPE = 'mcp';

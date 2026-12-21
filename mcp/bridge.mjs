@@ -1,9 +1,9 @@
 /**
- * 智连API（api.888425.xyz）MCP 桥。
+ * 智连API（si.888425.xyz）MCP 桥。
  *
  * 远端是「Streamable HTTP + OAuth」的 MCP 服务器，DSH 内置的 dsh-mcp-client
  * 只支持 stdio / streamable-http + 静态请求头，不会走 OAuth。于是由本进程承担：
- *   DSH ──stdio(JSON-RPC 每行一条)──> bridge ──HTTPS POST /mcp(Bearer)──> api.888425.xyz
+ *   DSH ──stdio(JSON-RPC 每行一条)──> bridge ──HTTPS POST /mcp(Bearer)──> si.888425.xyz
  * access_token 过期前用 refresh_token 自动续期（tokens.json 由 login.mjs 写入）。
  *
  * 无第三方依赖。日志写同目录 bridge.log，绝不打印令牌。
@@ -23,7 +23,7 @@ const TOKENS_FILE = path.join(HERE, 'tokens.json');
 const LOG_FILE = path.join(HERE, 'bridge.log');
 const LOG_MAX_BYTES = 1024 * 1024;
 
-const MCP_URL = 'https://api.888425.xyz/mcp';
+const MCP_URL = 'https://si.888425.xyz/mcp';
 const REFRESH_SKEW_MS = 120 * 1000;
 const REQ_TIMEOUT_MS = 120 * 1000;
 const CALL_TIMEOUT_MS = 300 * 1000;
@@ -77,13 +77,18 @@ async function refreshTokens(force = false) {
   if (refreshInFlight) return refreshInFlight;
 
   refreshInFlight = (async () => {
+    // 授权端点统一取当前 MCP_URL 的源站：旧版 tokens.json 里存的是 api 域名，
+    // 服务端切到 si 之后再用旧端点续期，拿到的会是与本站 resource 不符的令牌。
+    const tokenEndpoint = tokens.token_endpoint
+      ? tokens.token_endpoint.replace(new URL(tokens.token_endpoint).origin, new URL(MCP_URL).origin)
+      : `${new URL(MCP_URL).origin}/mcp/token`;
     const form = new URLSearchParams({
       grant_type: 'refresh_token',
       refresh_token: tokens.refresh_token,
       client_id: tokens.client_id,
-      resource: tokens.resource ?? MCP_URL,
+      resource: MCP_URL,
     });
-    const res = await fetch(tokens.token_endpoint, {
+    const res = await fetch(tokenEndpoint, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
       body: form.toString(),

@@ -31,7 +31,7 @@
 
 ## 智连 MCP（可选）
 
-把 `api.888425.xyz` 的远程 MCP（OAuth 2.1）桥成 stdio 供 DSH 内置 `dsh-mcp-client` 使用。工具形如 `mcp__zhilian__generate_image` / `generate_video`。
+把 `si.888425.xyz` 的远程 MCP（OAuth 2.1）桥成 stdio 供 DSH 内置 `dsh-mcp-client` 使用。工具形如 `mcp__zhilian__generate_image` / `generate_video`。
 
 设置页提供：
 
