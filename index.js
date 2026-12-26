@@ -52,11 +52,22 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
+import { createUpdater } from './updater.js';
 
 const run = promisify(execFile);
 
 /** Route prefix for this plugin's API. */
 const API_PREFIX = '/dsh-zhilian-box/api';
+
+/** Plugin version, read from package.json so the update check compares against the real build. */
+const VERSION = (() => {
+  try {
+    const file = fileURLToPath(new URL('./package.json', import.meta.url));
+    return String(JSON.parse(readFileSync(file, 'utf8')).version ?? 'unknown');
+  } catch {
+    return 'unknown';
+  }
+})();
 
 /** Deterministic task name: a retry replaces its own leftovers. */
 const TASK_NAME = 'DshZhilianBox';
@@ -872,6 +883,8 @@ export function apply(ctx) {
       req.on('error', () => resolve(false));
     });
 
+  const updater = createUpdater(name, VERSION);
+
   const handler = async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
     if (!isLoopback(req)) {
@@ -980,6 +993,36 @@ export function apply(ctx) {
       });
       return;
     }
+    if (route === '/update/state') {
+      if (req.method !== 'GET') {
+        res.writeHead(405, { allow: 'GET' });
+        res.end();
+        return;
+      }
+      const check = await updater
+        .check(url.searchParams.get('force') === '1')
+        .catch((error) => ({ error: String(error?.message ?? error) }));
+      sendJson(res, 200, {
+        ok: true,
+        version: VERSION,
+        latest: check.latest ?? null,
+        available: updater.available(),
+        error: check.error ?? '',
+        cached: check.cached === true
+      });
+      return;
+    }
+    if (route === '/update/install') {
+      if (req.method !== 'POST') {
+        res.writeHead(405, { allow: 'POST' });
+        res.end();
+        return;
+      }
+      await readForce(req);
+      const result = await updater.update(ctx.get('pluginManager'));
+      sendJson(res, result.ok ? 200 : 400, { ok: result.ok, ...result });
+      return;
+    }
     if (route !== '/restart') {
       sendJson(res, 404, { error: 'unknown route' });
       return;
@@ -1075,6 +1118,14 @@ export function apply(ctx) {
       }),
     'dsh-zhilian-box: restart API',
   );
+
+  // One manifest read a day (plus the page's own reads); the install itself
+  // only runs when the user asks for it from the page.
+  const updateTimer = setInterval(() => {
+    void updater.check().catch(() => {});
+  }, 6 * 60 * 60 * 1000);
+  updateTimer.unref?.();
+  void updater.check().catch(() => {});
 }
 
 export default { name, inject, apply };

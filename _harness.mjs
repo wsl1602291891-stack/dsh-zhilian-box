@@ -43,10 +43,13 @@ process.env.DSH_ZHILIAN_BOX_TEST = '1';
 // The usage module talks to the site; point it at a closed port so the run
 // asserts graceful degradation instead of depending on the network.
 process.env.DSH_ZHILIAN_BOX_SITE = 'http://127.0.0.1:1';
-const plugin = await import('file:///C:/Users/Administrator/.dsh/local-plugins/dsh-zhilian-box/index.js');
+// The update check reads the site's version manifest; answer it locally.
+globalThis.fetch = async () => new Response(JSON.stringify({ plugins: { 'dsh-zhilian-box': { version: '1.1.1' } } }), { status: 200, headers: { 'content-type': 'application/json' } });
+const plugin = await import(new URL('./index.js', import.meta.url).href);
 
 let handler;
 let command;
+const installs = [];
 const listeners = new Map();
 const emit = (name, payload) => {
   for (const listener of listeners.get(name) ?? []) listener(payload);
@@ -90,7 +93,13 @@ const ctx = {
     callback();
   },
   get(name) {
-    if (name === 'pluginManager') return { profile: { dir: profile } };
+    if (name === 'pluginManager') {
+      return {
+        profile: { dir: profile },
+        listBundles: async () => [{ name: 'dsh-zhilian-box', installed: true, removable: true, source: 'link:C:/x/dsh-zhilian-box' }],
+        installBundle: async (spec, options) => { installs.push({ spec, options }); return { application: 'restart-required', changed: true }; }
+      };
+    }
     if (name === 'agents') return { list: () => sessions };
     if (name === 'sessionProjections') {
       return { stateOf: () => ({ surfaceTokens: projectedSurfaceTokens }) };
@@ -369,6 +378,37 @@ check('preset disable answers 200', pe.status === 200);
 ps = await call('GET', '/dsh-zhilian-box/api/preset/state');
 check('state sees the preset block gone', ps.body.presets.every((p) => p.enabled === false));
 check('the patch no longer carries the row', !readFileSync(join(profile, 'cordis.patch.yml'), 'utf8').includes('preset-zhilian-regular'));
+// --- toolbox self-update ---------------------------------------------------
+
+let up = await call('GET', '/dsh-zhilian-box/api/update/state');
+check('update state answers 200', up.status === 200, JSON.stringify(up.body));
+check('no update when the manifest matches the installed version', up.body.available === false && up.body.latest === '1.1.1', JSON.stringify(up.body));
+check('update state reports the installed version', /^\d+\.\d+\.\d+$/.test(String(up.body.version)), String(up.body.version));
+
+globalThis.fetch = async () => new Response(JSON.stringify({ plugins: { 'dsh-zhilian-box': { version: '9.9.9' } } }), { status: 200, headers: { 'content-type': 'application/json' } });
+up = await call('GET', '/dsh-zhilian-box/api/update/state?force=1');
+check('a newer manifest version is on offer', up.body.available === true && up.body.latest === '9.9.9', JSON.stringify(up.body));
+
+up = await call('POST', '/dsh-zhilian-box/api/update/install', '{}');
+check('a copy installed from a local folder is refused with guidance', up.status === 400 && up.body.code === 'not-removable' && installs.length === 0, JSON.stringify(up.body));
+check('the guidance names the manual route', /插件页/.test(String(up.body.error)), String(up.body.error));
+// A removable copy (installed from the repository) is updated.
+let removable = false;
+ctx.get = (name) => (name === 'pluginManager'
+  ? {
+      profile: { dir: profile },
+      listBundles: async () => [{ name: 'dsh-zhilian-box', installed: true, removable, source: 'github:wsl1602291891-stack/dsh-zhilian-box' }],
+      installBundle: async (spec, options) => { installs.push({ spec, options }); return { application: 'restart-required', changed: true }; }
+    }
+  : undefined);
+removable = true;
+up = await call('POST', '/dsh-zhilian-box/api/update/install', '{}');
+check('a removable copy is updated through the plugin manager', up.status === 200 && installs.length === 1 && installs[0].spec.endsWith('dsh-zhilian-box-9.9.9.tgz'), JSON.stringify(up.body));
+check('install names the exact package and version', JSON.stringify(installs[0]?.options?.expected) === '{"name":"dsh-zhilian-box","version":"9.9.9"}', JSON.stringify(installs[0]?.options?.expected));
+
+up = await call('GET', '/dsh-zhilian-box/api/update/install');
+check('install rejects GET (405)', up.status === 405);
+
 // --- toolbox recommendations ----------------------------------------------
 
 // Seed the temp profile with a realistic dependency set so the

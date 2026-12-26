@@ -31,7 +31,7 @@
 
 ## 智连 MCP（可选）
 
-把 `si.888425.xyz` 的远程 MCP（OAuth 2.1）桥成 stdio 供 DSH 内置 `dsh-mcp-client` 使用。工具形如 `mcp__zhilian__generate_image` / `generate_video`。
+把 `si.zlink.win`（备用 `si.888425.xyz`）的远程 MCP（OAuth 2.1）桥成 stdio 供 DSH 内置 `dsh-mcp-client` 使用。工具形如 `mcp__zhilian__generate_image` / `generate_video`。
 
 设置页提供：
 
@@ -44,6 +44,14 @@
 ## 侧栏面板
 
 DSH 支持侧栏面板的版本（sidebar.panellist / main 插槽）会在左侧栏「插件市场」上方增加一行「智连工具箱」，点击在主列打开完整界面；设置页分区照旧保留，两处操作状态同步。没有这些插槽的宿主自动回落到设置页入口。
+
+## 自升级
+
+插件每天检查一次本站的版本清单，发现新版本时，侧栏入口名称后面会出现「· 新版本」，面板标题旁显示红色「新版本 vX.Y.Z」标记。点标记会弹窗询问「立即更新 / 稍后」。更新由 DSH 自带的插件管理器完成（先移除旧版本再安装新版本，安装失败会恢复旧版本），完成后需要重启 DSH 才生效。
+
+- 从插件市场或 GitHub 安装的插件支持自升级。
+- 从本地目录（`link:`）安装的插件无法自升级，会提示到「设置 → 插件」手动更新。
+- 检查地址：`https://si.zlink.win/dsh/versions.json`（备用 `https://si.888425.xyz`）。
 
 ## 安装（本地插件）
 

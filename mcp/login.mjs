@@ -1,5 +1,5 @@
 /**
- * 智连API（si.888425.xyz）MCP 的一次性 OAuth 授权。
+ * 智连API（si.zlink.win，备用 si.888425.xyz）MCP 的一次性 OAuth 授权。
  *
  * 流程：动态注册客户端（/mcp/register）→ PKCE(S256) → 打开浏览器授权页
  * → 本机 127.0.0.1 回环端口收 code → 换 access/refresh token → 写 tokens.json。
@@ -18,10 +18,12 @@ import { fileURLToPath } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TOKENS_FILE = path.join(HERE, 'tokens.json');
 
-const BASE = 'https://si.888425.xyz';
-const RESOURCE = `${BASE}/mcp`;
-const AS_METADATA = `${BASE}/.well-known/oauth-authorization-server`;
+// 三网优化入口优先；连不上时改用旧域名。
+const BASES = ['https://si.zlink.win', 'https://si.888425.xyz'];
+let BASE = BASES[0];
 const SCOPE = 'mcp';
+const resourceUrl = () => `${BASE}/mcp`;
+const asMetadataUrl = () => `${BASE}/.well-known/oauth-authorization-server`;
 
 const argv = process.argv.slice(2);
 const portArg = argv.indexOf('--port');
@@ -42,10 +44,20 @@ async function jsonFetch(url, init) {
 }
 
 async function main() {
-  // 1. 授权服务器元数据
-  const meta = await jsonFetch(AS_METADATA, { headers: { accept: 'application/json' } });
-  if (!meta.res.ok || !meta.body?.authorization_endpoint) {
-    throw new Error(`读取授权服务器元数据失败：HTTP ${meta.res.status} ${meta.text.slice(0, 200)}`);
+  // 1. 授权服务器元数据（新域名连不上时改用旧域名重试一次）
+  let meta;
+  for (const [attempt, base] of BASES.entries()) {
+    BASE = base;
+    try {
+      meta = await jsonFetch(asMetadataUrl(), { headers: { accept: 'application/json' } });
+    } catch (error) {
+      if (attempt === BASES.length - 1) throw error;
+      continue;
+    }
+    if (meta.res.ok && meta.body?.authorization_endpoint) break;
+    if (attempt === BASES.length - 1) {
+      throw new Error(`读取授权服务器元数据失败：HTTP ${meta.res.status} ${meta.text.slice(0, 200)}`);
+    }
   }
   const authorizationEndpoint = meta.body.authorization_endpoint;
   const tokenEndpoint = meta.body.token_endpoint;
@@ -83,7 +95,7 @@ async function main() {
   authUrl.searchParams.set('state', state);
   authUrl.searchParams.set('code_challenge', challenge);
   authUrl.searchParams.set('code_challenge_method', 'S256');
-  authUrl.searchParams.set('resource', RESOURCE);
+  authUrl.searchParams.set('resource', resourceUrl());
 
   // 4. 回环监听，等回调
   const codePromise = new Promise((resolve, reject) => {
@@ -149,7 +161,7 @@ async function main() {
     redirect_uri: REDIRECT_URI,
     client_id: clientId,
     code_verifier: verifier,
-    resource: RESOURCE,
+    resource: resourceUrl(),
   });
   const tok = await jsonFetch(tokenEndpoint, {
     method: 'POST',
@@ -167,7 +179,7 @@ async function main() {
     redirect_uri: REDIRECT_URI,
     token_endpoint: tokenEndpoint,
     revocation_endpoint: meta.body.revocation_endpoint,
-    resource: RESOURCE,
+    resource: resourceUrl(),
     scope: tok.body.scope ?? SCOPE,
     token_type: tok.body.token_type ?? 'Bearer',
     access_token: tok.body.access_token,

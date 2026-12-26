@@ -826,6 +826,141 @@ window.__ModuleLoader__.load({
       ))
     }
 
+    // ── self-update ──────────────────────────────────────────────────────────
+    // The Host reads the site's version manifest; this side shows its answer
+    // and asks the Host to install when the user says so. Module-level so the
+    // answer and the dialog survive remounts of the panel.
+    const UPDATE = {
+      state: null,   // last answer from /update/state
+      busy: false,   // an install request is in flight
+      error: '',     // why the last install attempt failed
+      notice: '',    // set once the newer build is installed
+      open: false    // whether the confirm dialog is showing
+    }
+    const updateListeners = new Set()
+    /** The sidebar row's text: the panel name, plus a marker when an update is on offer. */
+    const panelLabel = () => (UPDATE.state?.available === true ? '智连工具箱 · 新版本' : '智连工具箱')
+    /** Re-registers the sidebar row so a changed label is picked up; set inside apply(). */
+    let syncPanelLabel = () => {}
+    const notifyUpdate = () => { for (const listener of [...updateListeners]) listener() }
+    const useUpdate = () => {
+      const [, redraw] = React.useState(0)
+      React.useEffect(() => {
+        const listener = () => redraw((n) => n + 1)
+        updateListeners.add(listener)
+        return () => updateListeners.delete(listener)
+      }, [])
+      return UPDATE
+    }
+
+    /** Read the Host's answer once on mount, then every 10 minutes while the panel is open. */
+    const readUpdateState = async () => {
+      try {
+        const response = await fetch(`${API}/update/state`, { cache: 'no-store' })
+        if (!response.ok) return
+        UPDATE.state = await response.json()
+        notifyUpdate()
+        syncPanelLabel()
+      } catch {
+        /* the Host is unavailable; the next read decides */
+      }
+    }
+
+    async function runUpdate() {
+      if (UPDATE.busy) return
+      UPDATE.busy = true
+      UPDATE.error = ''
+      notifyUpdate()
+      try {
+        const response = await fetch(`${API}/update/install`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: '{}'
+        })
+        const data = await response.json().catch(() => ({}))
+        if (!response.ok || data.ok !== true) {
+          UPDATE.error = String(data.error ?? `HTTP ${response.status}`)
+        } else {
+          UPDATE.notice = '新版本已安装，重启 DSH 后生效'
+          UPDATE.state = { ...(UPDATE.state ?? {}), available: false }
+          UPDATE.open = false
+          syncPanelLabel()
+        }
+      } catch (error) {
+        UPDATE.error = String(error?.message ?? error)
+      } finally {
+        UPDATE.busy = false
+        notifyUpdate()
+      }
+    }
+
+    /** Small tag beside the panel title: the installed version, or a red "new version" marker. */
+    const UpdateTag = () => {
+      const u = useUpdate()
+      const state = u.state
+      if (state === null) return null
+      if (state.available === true) {
+        return h('span', {
+          title: `有新版本 v${state.latest}`,
+          role: 'button',
+          onClick: () => { UPDATE.open = true; notifyUpdate() },
+          style: {
+            display: 'inline-flex', alignItems: 'center', padding: '0 8px', borderRadius: '999px', cursor: 'pointer',
+            fontSize: '11px', lineHeight: '18px', fontWeight: 600, whiteSpace: 'nowrap', letterSpacing: '0.02em',
+            color: '#ffffff', background: '#e5484d'
+          }
+        }, `新版本 v${state.latest}`)
+      }
+      const version = typeof state.version === 'string' && state.version !== 'unknown' ? state.version : ''
+      return version === '' ? null : h('span', {
+        style: {
+          display: 'inline-flex', padding: '0 6px', borderRadius: '999px', fontSize: '11px', lineHeight: '18px',
+          color: 'var(--dsw-alias-label-tertiary, #888)', background: 'var(--dsw-alias-bg-layer-2, rgba(128,128,128,.12))'
+        }
+      }, `v${version}`)
+    }
+
+    /** Confirm dialog: update now or later. */
+    const UpdateDialog = () => {
+      const u = useUpdate()
+      const state = u.state
+      if (state === null || state.available !== true || u.open !== true) return null
+      const btn = (label, onClick, primary, disabled) =>
+        h('button', {
+          type: 'button', onClick, disabled: disabled === true,
+          style: {
+            border: primary ? '1px solid #3D57D6' : '1px solid var(--dsw-alias-border-l3, rgba(127,127,127,.4))',
+            borderRadius: '8px', background: primary ? '#4D6BFE' : 'transparent',
+            color: primary ? '#fff' : 'inherit', padding: '4px 12px', fontSize: '13px', lineHeight: '20px',
+            cursor: disabled ? 'default' : 'pointer', opacity: disabled ? 0.6 : 1
+          }
+        }, label)
+      return h('div', {
+        role: 'dialog', 'aria-modal': 'true', 'aria-label': '更新插件',
+        style: { position: 'fixed', inset: 0, zIndex: 1300, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,.42)' },
+        onClick: () => { UPDATE.open = false; notifyUpdate() }
+      }, h('div', {
+        style: {
+          boxSizing: 'border-box', width: 'min(440px, calc(100vw - 48px))', padding: '20px', borderRadius: '14px',
+          border: '0.5px solid var(--dsw-alias-border-l1, rgba(127,127,127,.3))',
+          background: 'var(--dsw-alias-bg-overlay, var(--dsw-alias-bg-layer-1, #fff))',
+          boxShadow: '0 18px 48px rgba(0,0,0,.42)', color: 'var(--dsw-alias-label-primary, inherit)',
+          display: 'flex', flexDirection: 'column', gap: '10px'
+        },
+        onClick: (event) => event.stopPropagation()
+      },
+        h('h3', { style: { margin: '0 0 4px', fontSize: '16px', fontWeight: 650, lineHeight: '24px' } }, '发现新版本'),
+        h('p', { style: { margin: 0, fontSize: '14px', lineHeight: '22px', color: 'var(--dsw-alias-label-secondary, #666)' } },
+          `当前 v${state.version}，可以更新到 v${state.latest}。更新由 DSH 的插件管理器安装，完成后需要重启 DSH 才能生效。`),
+        u.busy ? h('p', { style: { margin: 0, fontSize: '13px', lineHeight: '20px', color: 'var(--dsw-alias-label-tertiary, #888)' } }, '正在安装，请稍候…') : null,
+        u.error === '' ? null : h('p', { style: { margin: 0, fontSize: '13px', lineHeight: '20px', color: '#e5484d' } }, `更新失败：${u.error}`),
+        h('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '10px' } },
+          btn('稍后', () => { UPDATE.open = false; notifyUpdate() }, false, u.busy),
+          btn(u.busy ? '安装中…' : '立即更新', runUpdate, true, u.busy)
+        )
+      ))
+    }
+
     function ToolboxSection({ ctx }) {
       const [copy] = React.useState(() =>
         ctx.locale.getSnapshot().active === 'en' ? BOX_COPY.en : BOX_COPY.zh
@@ -861,6 +996,13 @@ window.__ModuleLoader__.load({
       }, [copy])
 
       React.useEffect(() => { void reload() }, [reload])
+
+      // Self-update: read once on mount, then every 10 minutes while the panel is open.
+      React.useEffect(() => {
+        void readUpdateState()
+        const timer = setInterval(() => { void readUpdateState() }, 10 * 60 * 1000)
+        return () => clearInterval(timer)
+      }, [])
 
       const flip = async (key) => {
         setBusy(key)
@@ -1018,10 +1160,13 @@ window.__ModuleLoader__.load({
       return h('div', { style: S.page },
         h('div', { style: S.head },
           h('h2', { style: S.title }, c.title),
+          h('div', { style: { display: 'flex', alignItems: 'center', gap: '6px' } }, h(UpdateTag)),
           h('p', { style: S.intro }, c.intro)
         ),
         error === '' ? null : h('p', { style: S.err }, error),
         modulesError === '' ? null : h('p', { style: S.err }, modulesError),
+        React.createElement(UpdateDialog),
+        (() => { const u = useUpdate(); return u.notice === '' ? null : h('p', { style: S.note }, u.notice) })(),
         h('div', { style: S.card },
           Row({
             title: c.restart.title,
@@ -1146,6 +1291,8 @@ window.__ModuleLoader__.load({
     }
 
     return {
+      /** For the plugin's own offline checks. */
+      _internal: { readUpdateState, UPDATE },
       inject: ['slots', 'locale'],
       apply(ctx) {
         ctx.effect(
@@ -1197,12 +1344,23 @@ window.__ModuleLoader__.load({
           )
           ctx.effect(
             () =>
-              ctx.slots.inject('sidebar.panellist', () =>
-                ctx.slots.register(
-                  { name: 'sidebar.panellist', id: PANEL_ID, order: PANEL_ORDER, label: () => '智连工具箱' },
+              ctx.slots.inject('sidebar.panellist', () => {
+                let unregister = ctx.slots.register(
+                  { name: 'sidebar.panellist', id: PANEL_ID, order: PANEL_ORDER, label: panelLabel },
                   (owner) => h(BoxNavIcon, { size: owner?.size })
                 )
-              ),
+                syncPanelLabel = () => {
+                  unregister()
+                  unregister = ctx.slots.register(
+                    { name: 'sidebar.panellist', id: PANEL_ID, order: PANEL_ORDER, label: panelLabel },
+                    (owner) => h(BoxNavIcon, { size: owner?.size })
+                  )
+                }
+                return () => {
+                  syncPanelLabel = () => {}
+                  unregister()
+                }
+              }),
             'dsh-zhilian-box: sidebar panel row'
           )
         } catch {

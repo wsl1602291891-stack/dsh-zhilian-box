@@ -16,6 +16,7 @@ import { readFileSync } from 'node:fs';
 
 let hooks = [];
 let cursor = 0;
+let seedFirst = false;
 const React = {
   Fragment: 'Fragment',
   createElement(type, props, ...children) {
@@ -31,6 +32,9 @@ const React = {
     const index = cursor++;
     if (hooks[index] === undefined) {
       hooks[index] = typeof initial === 'function' ? initial() : initial;
+      // The second state slot of the toolbox section holds the module switches;
+      // a render check needs them loaded to get past the loading line.
+      if (seedFirst === true && index === 1) hooks[index] = { restart: true, clear: false, mcp: false, preset: false };
     }
     return [
       hooks[index],
@@ -48,6 +52,10 @@ const React = {
     cursor++;
   },
 };
+// Hooks the toolbox section also uses; none of their outputs matter to a render check.
+React.useCallback = (fn) => fn;
+React.useMemo = (fn) => fn;
+React.useLayoutEffect = () => {};
 
 const registered = [];
 const stubs = {
@@ -71,9 +79,12 @@ const stubs = {
 };
 globalThis.window = stubs.window;
 globalThis.document = stubs.document;
-globalThis.fetch = async () => {
+// The client source receives this function as a parameter at load time, so the
+// later update stub replaces the handler it calls rather than globalThis.fetch.
+let fetchHandler = async () => {
   throw new Error('fetch is stubbed');
 };
+globalThis.fetch = async (...args) => fetchHandler(...args);
 
 const source = readFileSync(new URL('./client.js', import.meta.url), 'utf8');
 const load = new Function(
@@ -111,6 +122,8 @@ check('declares slots and locale', mod.inject.includes('slots') && mod.inject.in
 
 function texts(node, out = []) {
   if (node === null || node === undefined || node === false) return out;
+  // A nested component (such as the update tag) is expanded so its text is seen.
+  if (typeof node === 'object' && typeof node.type === 'function') return texts(node.type(node.props), out);
   if (typeof node === 'string' || typeof node === 'number') {
     out.push(String(node));
     return out;
@@ -271,6 +284,53 @@ const boxCtx = {
     register: (options, component) => { registeredCells.push({ options, component }); return () => {}; },
   },
 };
+
+// ── self-update UI ─────────────────────────────────────────────────────────
+// The toolbox section is rendered for three update states. Effects do not run
+// in this stand-in, so the state a finished poll would leave behind is produced
+// by awaiting the same request function the section calls, then re-rendering.
+function renderSection() {
+  hooks = [];
+  cursor = 0;
+  seedFirst = true;
+  const element = section.component({ ctx: boxCtx });
+  return typeof element.type === 'function' ? element.type(element.props) : element;
+}
+const findTag = (node, text) => texts(node).some((entry) => String(entry).includes(text));
+
+const answers = {
+  none: null,
+  current: { ok: true, version: '1.1.1', latest: '1.1.1', available: false },
+  offer: { ok: true, version: '1.1.1', latest: '1.2.0', available: true }
+};
+fetchHandler = async (url) => {
+  const target = String(url);
+  if (target.endsWith('/update/state') && updateAnswer !== null) {
+    return new Response(JSON.stringify(updateAnswer), { status: 200, headers: { 'content-type': 'application/json' } });
+  }
+  throw new Error('fetch is stubbed');
+};
+
+let updateAnswer = answers.none;
+let page = renderSection();
+check('no update tag while the state is unknown', !findTag(page, '新版本') && !findTag(page, 'v1.'));
+check('no update dialog while the state is unknown', !findTag(page, '发现新版本'));
+
+async function settle(answer) {
+  updateAnswer = answer;
+  // Drive the module's own poll once, the way the section's effect does, then
+  // render. The module switches are seeded so the page body, not the loading
+  // line, is what gets rendered.
+  await mod._internal.readUpdateState();
+  page = renderSection();
+}
+
+await settle(answers.current);
+check('the installed version is shown when up to date', findTag(page, 'v1.1.1'));
+check('no new-version marker when up to date', !findTag(page, '新版本'));
+
+await settle(answers.offer);
+check('a new-version marker is shown when an update is on offer', findTag(page, '新版本 v1.2.0'));
 
 const failed = results.filter((entry) => !entry.ok);
 console.log(`\n${String(results.length - failed.length)}/${String(results.length)} passed`);
