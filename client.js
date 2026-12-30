@@ -976,6 +976,11 @@ window.__ModuleLoader__.load({
       const restartState = useRestartAsk()
       const [recs, setRecs] = React.useState(null)
       const [copied, setCopied] = React.useState('')
+      const update = useUpdate()
+
+      // Every hook must run while the state request is still pending. An early
+      // loading return would add hooks after the data arrives and crash React.
+      const loading = modules === null && modulesError === ''
 
       const reload = React.useCallback(async () => {
         const [m, s, p, r] = await Promise.allSettled([boxGet(SETTINGS), boxGet(MCP_STATE), boxGet(PRESET_STATE), boxGet(RECS_STATE)])
@@ -1128,10 +1133,6 @@ window.__ModuleLoader__.load({
         h('div', { style: S.actions }, props.status, props.actions)
       )
 
-      if (modules === null && modulesError === '') {
-        return h('div', { style: S.note }, copy.busy)
-      }
-
       const c = copy
 
       const installPrompt = (p) => [
@@ -1166,47 +1167,50 @@ window.__ModuleLoader__.load({
         error === '' ? null : h('p', { style: S.err }, error),
         modulesError === '' ? null : h('p', { style: S.err }, modulesError),
         React.createElement(UpdateDialog),
-        (() => { const u = useUpdate(); return u.notice === '' ? null : h('p', { style: S.note }, u.notice) })(),
+        update.notice === '' ? null : h('p', { style: S.note }, update.notice),
         h('div', { style: S.card },
-          Row({
-            title: c.restart.title,
-            desc: c.restart.desc,
-            status: tag(modules.restart === true ? c.restart.on : c.restart.off, modules.restart === true)
-          }),
-          Row({
-            title: c.clear.title,
-            desc: c.clear.desc,
-            status: tag(modules.clear === true ? c.clear.on : c.clear.off, modules.clear === true),
-            actions: btn(modules.clear === true ? c.clear.disable : c.clear.enable, () => flip('clear'), modules.clear !== true, busy !== '')
-          }),
-          Row({
-            title: c.mcp.title,
-            desc: mcp?.authorized === true && mcp?.expiresAt ? c.mcp.expires(fmtTime(mcp.expiresAt)) : (mcpError === '' ? c.mcp.desc : c.mcp.desc + ' ' + mcpError),
-            status: tag(mcpStatus, mcp?.authorized === true),
-            actions: h(React.Fragment, null,
-              mcp?.authorized === true ? btn(c.mcp.refresh, () => mcpActionCall('refresh', MCP_REFRESH)) : null,
-              mcp?.legacyBlock === true && mcp?.enabled !== true
-                ? btn(c.mcp.disable, () => mcpActionCall('toggle', MCP_DISABLE))
-                : mcp?.authorized === true
-                  ? btn(mcp?.enabled === true ? c.mcp.disable : c.mcp.enable, () => mcpActionCall('toggle', mcp?.enabled === true ? MCP_DISABLE : MCP_ENABLE), mcp?.enabled !== true)
-                  : btn(c.mcp.login, () => mcpActionCall('login', MCP_LOGIN), true)
-            )
-          }),
-          h('div', { style: S.presetGrid, 'data-testid': 'preset-modes' },
+          loading ? h('div', { style: S.note }, copy.busy) : null,
+          loading ? null : h(React.Fragment, null,
             Row({
-              title: c.preset.title,
-              desc: c.preset.desc,
-              status: tag(presetOn('regular') ? c.preset.on : c.preset.off, presetOn('regular')),
-              actions: btn(presetOn('regular') ? c.preset.disable : c.preset.enable, () => presetActionCall(presetOn('regular') ? 'disable' : 'enable', 'regular'), presetOn('regular') !== true, busy !== ''),
-              last: true
+              title: c.restart.title,
+              desc: c.restart.desc,
+              status: tag(modules.restart === true ? c.restart.on : c.restart.off, modules.restart === true)
             }),
             Row({
-              title: c.presetFull.title,
-              desc: c.presetFull.desc,
-              status: tag(presetOn('full') ? c.presetFull.on : c.presetFull.off, presetOn('full')),
-              actions: btn(presetOn('full') ? c.presetFull.disable : c.presetFull.enable, () => presetActionCall(presetOn('full') ? 'disable' : 'enable', 'full'), presetOn('full') !== true, busy !== ''),
-              last: true
-            })
+              title: c.clear.title,
+              desc: c.clear.desc,
+              status: tag(modules.clear === true ? c.clear.on : c.clear.off, modules.clear === true),
+              actions: btn(modules.clear === true ? c.clear.disable : c.clear.enable, () => flip('clear'), modules.clear !== true, busy !== '')
+            }),
+            Row({
+              title: c.mcp.title,
+              desc: mcp?.authorized === true && mcp?.expiresAt ? c.mcp.expires(fmtTime(mcp.expiresAt)) : (mcpError === '' ? c.mcp.desc : c.mcp.desc + ' ' + mcpError),
+              status: tag(mcpStatus, mcp?.authorized === true),
+              actions: h(React.Fragment, null,
+                mcp?.authorized === true ? btn(c.mcp.refresh, () => mcpActionCall('refresh', MCP_REFRESH)) : null,
+                mcp?.legacyBlock === true && mcp?.enabled !== true
+                  ? btn(c.mcp.disable, () => mcpActionCall('toggle', MCP_DISABLE))
+                  : mcp?.authorized === true
+                    ? btn(mcp?.enabled === true ? c.mcp.disable : c.mcp.enable, () => mcpActionCall('toggle', mcp?.enabled === true ? MCP_DISABLE : MCP_ENABLE), mcp?.enabled !== true)
+                    : btn(c.mcp.login, () => mcpActionCall('login', MCP_LOGIN), true)
+              )
+            }),
+            h('div', { style: S.presetGrid, 'data-testid': 'preset-modes' },
+              Row({
+                title: c.preset.title,
+                desc: c.preset.desc,
+                status: tag(presetOn('regular') ? c.preset.on : c.preset.off, presetOn('regular')),
+                actions: btn(presetOn('regular') ? c.preset.disable : c.preset.enable, () => presetActionCall(presetOn('regular') ? 'disable' : 'enable', 'regular'), presetOn('regular') !== true, busy !== ''),
+                last: true
+              }),
+              Row({
+                title: c.presetFull.title,
+                desc: c.presetFull.desc,
+                status: tag(presetOn('full') ? c.presetFull.on : c.presetFull.off, presetOn('full')),
+                actions: btn(presetOn('full') ? c.presetFull.disable : c.presetFull.enable, () => presetActionCall(presetOn('full') ? 'disable' : 'enable', 'full'), presetOn('full') !== true, busy !== ''),
+                last: true
+              })
+            )
           )
         ),
         mcp?.restartRequired === true ? h('p', { style: S.warn }, c.mcp.restartNeeded) : null,

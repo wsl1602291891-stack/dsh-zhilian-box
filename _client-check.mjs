@@ -17,6 +17,8 @@ import { readFileSync } from 'node:fs';
 let hooks = [];
 let cursor = 0;
 let seedFirst = false;
+let measuringSection = false;
+let sectionStateCalls = 0;
 const React = {
   Fragment: 'Fragment',
   createElement(type, props, ...children) {
@@ -30,6 +32,12 @@ const React = {
   },
   useState(initial) {
     const index = cursor++;
+    // Model React 19's rules-of-hooks violation, without downloading a runtime
+    // into the project. Conditional reads must not silently pass this harness.
+    if (measuringSection === true) {
+      sectionStateCalls += 1;
+      if (sectionStateCalls > 14) throw new Error(`settings hook count changed during render: ${sectionStateCalls}`);
+    }
     if (hooks[index] === undefined) {
       hooks[index] = typeof initial === 'function' ? initial() : initial;
       // The second state slot of the toolbox section holds the module switches;
@@ -293,8 +301,15 @@ function renderSection() {
   hooks = [];
   cursor = 0;
   seedFirst = true;
-  const element = section.component({ ctx: boxCtx });
-  return typeof element.type === 'function' ? element.type(element.props) : element;
+  measuringSection = true;
+  sectionStateCalls = 0;
+  try {
+    const element = section.component({ ctx: boxCtx });
+    return typeof element.type === 'function' ? element.type(element.props) : element;
+  } finally {
+    measuringSection = false;
+    check('all settings hooks run in every render state', sectionStateCalls === 14, String(sectionStateCalls));
+  }
 }
 const findTag = (node, text) => texts(node).some((entry) => String(entry).includes(text));
 
